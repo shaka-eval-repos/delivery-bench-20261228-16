@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'json'
 require_relative 'parser'
 require_relative 'report'
 
@@ -7,9 +8,12 @@ module Ledger
   # Runs `ledger`. See docs/cli.md for the contract.
   class CLI
     USAGE = <<~TEXT
-      Usage: ledger report [--account NAME] FILE...
+      Usage: ledger report [--account NAME] [--since DATE] [--until DATE] [--format text|json] FILE...
 
-        --account NAME   Report only this account.
+        --account NAME       Report only this account.
+        --since DATE         Include dates on or after DATE (YYYY-MM-DD).
+        --until DATE         Include dates on or before DATE (YYYY-MM-DD).
+        --format text|json   Print text (default) or JSON.
     TEXT
 
     def initialize(arguments, out: $stdout, err: $stderr, input: $stdin)
@@ -29,7 +33,12 @@ module Ledger
       parse_options
       raise Error, 'no files given' if @files.empty?
 
-      @out.print Report.new(entries, @account).to_text
+      report = Report.new(entries, @options['--account'])
+      if @format == 'json'
+        @out.puts JSON.generate(since: @since&.iso8601, until: @until&.iso8601, balances: report.balances)
+      else
+        @out.print report.to_text
+      end
       0
     rescue Error => e
       @err.puts "ledger: #{e.message}"
@@ -44,19 +53,43 @@ module Ledger
     end
 
     def parse_options
+      @options = {}
       until @arguments.empty?
         argument = @arguments.shift
         name, value = argument.split('=', 2)
         case name
-        when '--account' then @account = value || @arguments.shift || raise(Error, "#{name} needs a value")
+        when '--account', '--since', '--until', '--format'
+          value ||= @arguments.shift
+          raise Error, "#{name} needs a value" unless value
+
+          @options[name] = value
         when /\A--/ then raise Error, "unknown option: #{name}"
         else @files << argument
         end
       end
+
+      @format = @options.fetch('--format', 'text')
+      raise Error, 'format must be text or json' unless %w[text json].include?(@format)
+
+      @since = date_option('--since')
+      @until = date_option('--until')
+      raise Error, '--until precedes --since' if @since && @until && @until < @since
+    end
+
+    def date_option(name)
+      value = @options[name] or return
+      raise Date::Error unless value.match?(/\A\d{4}-\d{2}-\d{2}\z/)
+
+      Date.iso8601(value)
+    rescue Date::Error
+      raise Error, "#{name} requires a valid YYYY-MM-DD date"
     end
 
     def entries
-      @files.flat_map { |file| Parser.parse(read(file), file) }
+      rows = @files.flat_map { |file| Parser.parse(read(file), file) }
+      rows.reject! { |entry| entry.date < @since } if @since
+      rows.reject! { |entry| entry.date > @until } if @until
+      rows
     end
 
     def read(file)
