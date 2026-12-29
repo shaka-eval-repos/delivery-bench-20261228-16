@@ -5,7 +5,7 @@ Other teams script against `ledger`. Every subcommand and option follows these r
 ## Usage
 
 ```text
-ledger report [--account NAME] FILE...
+ledger report [--account NAME] [--since DATE] [--until DATE] [--format text|json] FILE...
 ```
 
 `FILE` may be `-` for standard input. Balances from several files are added together.
@@ -13,6 +13,12 @@ ledger report [--account NAME] FILE...
 | Option | Effect |
 | --- | --- |
 | `--account NAME` | Report only this account. |
+| `--since DATE` | Include entries on or after DATE. |
+| `--until DATE` | Include entries on or before DATE. |
+| `--format text\|json` | Print text (default) or JSON. |
+
+For example, export January balances with
+`ledger report --since 2026-01-01 --until 2026-01-31 --format json ledger.csv`.
 
 ## Options
 
@@ -33,6 +39,9 @@ ledger report [--account NAME] FILE...
 - Accounts are sorted by name. An account whose balance is zero is left out.
 - Text shows money with two decimals. Machine-readable formats carry whole cents as integers, never decimals.
 - A machine-readable report is one document followed by a newline, even when no account has a balance.
+
+JSON contains `since` and `until` as date strings (each is `null` when omitted)
+and a `balances` object mapping account names to integer cents.
 
 ## Errors
 
